@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDes
 import { randomUUID } from 'crypto';
 import { PanelMailClient } from './mail.client';
 import { Impact, Incident, IncidentStatus, IncidentUpdate, StatusSettings, StoreService } from './store.service';
+import { own, safeKey } from '../common/own';
 
 type CompState = 'operational' | 'degraded' | 'outage' | 'maintenance';
 type Overall = 'operational' | 'degraded' | 'partial_outage' | 'major_outage' | 'maintenance';
@@ -260,7 +261,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
     const limit = dayKey(now - this.s.retention_days * 86_400_000);
     for (const days of Object.values(this.store.data.days)) for (const k of Object.keys(days)) if (k < limit) delete days[k];
     const oldComp = now - 3 * 86_400_000;
-    for (const [id, c] of Object.entries(this.store.data.components)) if (Date.parse(c.last_seen) < oldComp && id !== 'panel') delete this.store.data.components[id];
+    for (const [id, c] of Object.entries(this.store.data.components)) if (Date.parse(c.last_seen) < oldComp && id !== 'panel') delete this.store.data.components[safeKey(id)];
   }
 
   // ─── Incidents ───────────────────────────────────────────────────────────────
@@ -278,7 +279,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
     };
     if (p.title_en) inc.title_en = p.title_en.slice(0, 160);
     if (p.body?.fr) inc.updates.push({ id: randomUUID(), status: p.status, body: p.body.fr.slice(0, 4000), at: p.started_at ?? now, author: p.author, auto: p.source === 'auto', ...(p.body.en ? { body_en: p.body.en.slice(0, 4000) } : {}) });
-    this.store.data.incidents[inc.id] = inc;
+    this.store.data.incidents[safeKey(inc.id)] = inc;
     this.store.persistNow();
     this.cache = null;
     return inc;
@@ -317,11 +318,11 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
   }
 
   private validComponents(list?: string[]): string[] {
-    return [...new Set((list ?? []).map(String).filter((c) => this.store.data.components[c]))].slice(0, 60);
+    return [...new Set((list ?? []).map(String).filter((c) => own(this.store.data.components, c)))].slice(0, 60);
   }
 
   private find(id: string): Incident {
-    const i = this.store.data.incidents[id];
+    const i = own(this.store.data.incidents, id);
     if (!i) throw new NotFoundException('INCIDENT_NOT_FOUND');
     return i;
   }
@@ -356,7 +357,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
 
   adminDelete(id: string): void {
     this.find(id);
-    delete this.store.data.incidents[id];
+    delete this.store.data.incidents[safeKey(id)];
     this.store.persistNow();
     this.cache = null;
   }
@@ -407,12 +408,12 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
   }
 
   subscribe(user: { id: string; email: string }, on: boolean): boolean {
-    if (on) this.store.data.subscribers[user.id] = { email: user.email, at: new Date().toISOString() };
-    else delete this.store.data.subscribers[user.id];
+    if (on) this.store.data.subscribers[safeKey(user.id)] = { email: user.email, at: new Date().toISOString() };
+    else delete this.store.data.subscribers[safeKey(user.id)];
     this.store.persistNow();
     return on;
   }
-  isSubscribed(id: string): boolean { return !!this.store.data.subscribers[id]; }
+  isSubscribed(id: string): boolean { return !!own(this.store.data.subscribers, id); }
 
   // ─── Vues ────────────────────────────────────────────────────────────────────
 
@@ -469,7 +470,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
 
   private dayBars(id: string, now: number): { d: string; pct: number | null; up: number; down: number }[] {
     const out = [];
-    const days = this.store.data.days[id] ?? {};
+    const days = own(this.store.data.days, id) ?? {};
     for (let n = 89; n >= 0; n--) {
       const k = dayKey(now - n * 86_400_000);
       const v = days[k];
