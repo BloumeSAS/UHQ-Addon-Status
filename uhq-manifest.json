@@ -1,24 +1,60 @@
 {
   "name": "Status",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Page de statut publique : disponibilité sur 90 jours, incidents et maintenances, détection automatique des pannes et des redéploiements, alertes e-mail, Discord et Slack.",
   "icon": "Activity",
-  "author": { "name": "Bloume SAS", "email": "contact@bloume.fr", "url": "https://bloume.fr" },
+  "author": {
+    "name": "Bloume SAS",
+    "email": "contact@bloume.fr",
+    "url": "https://bloume.fr"
+  },
   "homepage": "https://github.com/BloumeSAS/UHQ-Addon-Status",
   "license": "MIT",
   "repository": "https://github.com/BloumeSAS/UHQ-Addon-Status",
   "translations": {
-    "fr": { "addon.status.nav": "État des services", "addon.status.admin": "Statut et incidents", "addon.status.widget": "État des services" },
-    "en": { "addon.status.nav": "Service status", "addon.status.admin": "Status and incidents", "addon.status.widget": "Service status" }
+    "fr": {
+      "addon.status.nav": "État des services",
+      "addon.status.admin": "Statut et incidents",
+      "addon.status.widget": "État des services"
+    },
+    "en": {
+      "addon.status.nav": "Service status",
+      "addon.status.admin": "Status and incidents",
+      "addon.status.widget": "Service status"
+    }
   },
   "pages": [
-    { "path": "/", "label": "addon.status.nav", "icon": "Activity", "showInNavbar": true, "adminOnly": false },
-    { "path": "/admin", "label": "addon.status.admin", "icon": "ShieldAlert", "showInNavbar": true, "adminOnly": true }
+    {
+      "path": "/",
+      "label": "addon.status.nav",
+      "icon": "Activity",
+      "showInNavbar": true,
+      "adminOnly": false
+    },
+    {
+      "path": "/admin",
+      "label": "addon.status.admin",
+      "icon": "ShieldAlert",
+      "showInNavbar": true,
+      "adminOnly": true
+    }
   ],
   "slots": [],
   "widgets": [
-    { "zone": "/", "path": "/widget/banner", "height": 44, "label": "addon.status.widget" }
+    {
+      "zone": "/",
+      "path": "/widget/banner",
+      "height": 44,
+      "label": "addon.status.widget"
+    }
   ],
-  "auth": { "passJwt": true, "passUserInfo": true },
-  "backup": { "exportEndpoint": "/api/backup/export", "importEndpoint": "/api/backup/import", "authHeader": "X-Panel-Key" }
+  "auth": {
+    "passJwt": true,
+    "passUserInfo": true
+  },
+  "backup": {
+    "exportEndpoint": "/api/backup/export",
+    "importEndpoint": "/api/backup/import",
+    "authHeader": "X-Panel-Key"
+  }
 }
