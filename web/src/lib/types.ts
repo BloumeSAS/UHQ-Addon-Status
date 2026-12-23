@@ -11,12 +11,12 @@ export interface PubIncident {
 export interface PubComponent { id: string; name: string; state: CompState; uptime: number | null; days: { d: string; pct: number | null }[] }
 export interface PublicStatus {
   enabled: boolean; overall: Overall; title: string; announcement: string; updated_at: string | null;
-  components: PubComponent[]; active: PubIncident[]; maintenance: PubIncident[]; past: PubIncident[];
+  components: PubComponent[]; categories?: PubComponent[]; active: PubIncident[]; maintenance: PubIncident[]; past: PubIncident[];
 }
 export interface AdminIncident extends PubIncident { auto_key: string | null; hidden: boolean; created_at: string; updated_at: string }
 export interface Settings {
   public_enabled: boolean; title: string; announcement: string; interval_s: number; fail_threshold: number; gap_threshold_s: number; gap_max_hours: number;
-  auto_incidents: boolean; show_addons: boolean; show_ports: boolean; notify_admins: boolean; notify_subscribers: boolean; webhook_url: string; retention_days: number;
+  auto_incidents: boolean; show_addons: boolean; show_ports: boolean; show_categories: boolean; notify_admins: boolean; notify_subscribers: boolean; webhook_url: string; retention_days: number;
 }
 export interface Overview {
   settings: Settings; probe: { last_at: string | null; panel_version: string | null; source: 'full' | 'health' | 'down' | 'none'; last_error: string | null };
