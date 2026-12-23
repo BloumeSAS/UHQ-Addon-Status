@@ -44,6 +44,7 @@ export class SettingsDto {
   @IsOptional() @IsBoolean() auto_incidents?: boolean;
   @IsOptional() @IsBoolean() show_addons?: boolean;
   @IsOptional() @IsBoolean() show_ports?: boolean;
+  @IsOptional() @IsBoolean() show_categories?: boolean;
   @IsOptional() @IsBoolean() notify_admins?: boolean;
   @IsOptional() @IsBoolean() notify_subscribers?: boolean;
   @IsOptional() @IsString() @MaxLength(500) webhook_url?: string;
