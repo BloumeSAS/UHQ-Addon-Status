@@ -7,7 +7,13 @@ import { own, safeKey } from '../common/own';
 type CompState = 'operational' | 'degraded' | 'outage' | 'maintenance';
 type Overall = 'operational' | 'degraded' | 'partial_outage' | 'major_outage' | 'maintenance';
 
-interface Sample { id: string; name: string; order: number; ok: boolean }
+interface Sample { id: string; name: string; order: number; ok: boolean; degraded?: boolean }
+
+/** Au-delà, le panel répond « lentement » (état dégradé après plusieurs sondes d'affilée). */
+const SLOW_MS = 2_000;
+/** Un composant qui change d'état autant de fois en une heure est « instable ». */
+const FLAPS_PER_HOUR = 4;
+const TOP = ['panel', 'proxy', 'pool', 'vpn', 'checker'];
 
 /** Textes générés par l'addon (incidents automatiques) : FR par défaut, EN en parallèle — la page choisit selon la langue du visiteur. */
 const TXT: Record<string, { fr: string; en: string }> = {
@@ -15,6 +21,9 @@ const TXT: Record<string, { fr: string; en: string }> = {
   'down.proxy': { fr: 'Service proxy indisponible', en: 'Proxy service unavailable' },
   'down.pool': { fr: 'Pool de proxies vide', en: 'Proxy pool empty' },
   'down.addon': { fr: 'Addon « {name} » indisponible', en: 'Addon "{name}" unavailable' },
+  'down.vpn': { fr: 'Tunnels VPN indisponibles', en: 'VPN tunnels unavailable' },
+  'down.checker': { fr: 'Vérification des proxies en retard', en: 'Proxy verification is late' },
+  'down.cat': { fr: 'Catégorie « {name} » indisponible', en: 'Category "{name}" unavailable' },
   'down.port': { fr: 'Port {name} injoignable', en: 'Port {name} unreachable' },
   'detected': { fr: 'Détecté automatiquement : {n} vérifications consécutives en échec.', en: 'Detected automatically: {n} consecutive failed checks.' },
   'recovered': { fr: 'Rétabli automatiquement après {d}.', en: 'Recovered automatically after {d}.' },
@@ -49,6 +58,8 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
   private bootChecked = false;
   private lastUptime: number | null = null;
   private readonly counters = new Map<string, { fail: number; ok: number }>();
+  private readonly flips = new Map<string, number[]>();
+  private slowCount = 0;
   private cache: { at: number; body: any } | null = null;
   probe = { last_at: null as string | null, panel_version: null as string | null, source: 'none' as 'full' | 'health' | 'down' | 'none', last_error: null as string | null };
 
@@ -92,7 +103,9 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
     const elapsed = this.lastTick ? Math.min((now - this.lastTick) / 1000, this.s.interval_s * 3) : this.s.interval_s;
     this.lastTick = now;
 
+    const started = Date.now();
     const health = await this.getJson('/health', 5000);
+    this.slowCount = Date.now() - started > SLOW_MS ? this.slowCount + 1 : 0;
     const panelUp = health.ok && health.json?.status === 'running';
     const version: string | null = panelUp && typeof health.json?.version === 'string' ? health.json.version : null;
     /** Depuis combien de secondes le processus du panel tourne (absent des panels antérieurs à la 2.15). */
@@ -105,10 +118,20 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
       const comps: any[] = Array.isArray(st.json?.components) ? st.json.components : [];
       full = st.ok && comps.length > 0;
       const get = (id: string) => comps.find((c) => c?.id === id);
-      samples.push({ id: 'panel', name: '', order: 0, ok: full ? get('panel')?.ok !== false : true });
+      samples.push({ id: 'panel', name: '', order: 0, ok: full ? get('panel')?.ok !== false : true, degraded: this.slowCount >= this.s.fail_threshold });
       if (full) {
         if (get('proxy')) samples.push({ id: 'proxy', name: '', order: 1, ok: !!get('proxy').ok });
         if (get('pool')) samples.push({ id: 'pool', name: '', order: 2, ok: !!get('pool').ok });
+        // Panel 2.31+ : VPN, retard de la vérification automatique et détail par catégorie (absents avant).
+        if (typeof st.json.vpn === 'string') samples.push({ id: 'vpn', name: '', order: 3, ok: st.json.vpn !== 'outage', degraded: st.json.vpn === 'degraded' });
+        if (typeof st.json.checker === 'boolean') samples.push({ id: 'checker', name: '', order: 4, ok: true, degraded: !st.json.checker });
+        if (this.s.show_categories) (Array.isArray(st.json.categories) ? st.json.categories : []).slice(0, 100).forEach((c: any, i: number) => {
+          const name = String(c?.name ?? '').slice(0, 40);
+          const id = `cat:${name}`;
+          // Catégorie vide jamais vue avec des proxies : pas encore utilisée, on l'ignore.
+          if (!name || (c.state === 'empty' && !own(this.store.data.components, id))) return;
+          samples.push({ id: safeKey(id), name, order: 100 + i, ok: c.state !== 'outage' && c.state !== 'empty', degraded: c.state === 'degraded' });
+        });
         if (this.s.show_addons) (st.json.addons ?? []).slice(0, 40).forEach((a: any, i: number) => samples.push({ id: `addon:${String(a.id).slice(0, 40)}`, name: String(a.name ?? a.id).slice(0, 60), order: 10 + i, ok: !!a.ok }));
         if (this.s.show_ports) (st.json.ports ?? []).filter((p: any) => p?.id !== 'proxy').slice(0, 40).forEach((p: any, i: number) => samples.push({ id: `port:${String(p.id).slice(0, 40)}`, name: `${String(p.label ?? '').slice(0, 40)} (${Number(p.port)})`.trim(), order: 30 + i, ok: !!p.ok }));
       }
@@ -137,7 +160,11 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
     const st = this.store.data;
     const prev = st.components[sm.id];
     const iso = new Date(now).toISOString();
-    st.components[sm.id] = { id: sm.id, name: sm.name || prev?.name || '', order: sm.order, last_seen: iso, last_ok: sm.ok, last_change: prev && prev.last_ok === sm.ok ? prev.last_change : iso };
+    const flips = (this.flips.get(sm.id) ?? []).filter((t) => now - t < 3_600_000);
+    if (prev && prev.last_ok !== null && prev.last_ok !== sm.ok) flips.push(now);
+    this.flips.set(sm.id, flips);
+    const degraded = sm.degraded === true || flips.length >= FLAPS_PER_HOUR;
+    st.components[sm.id] = { id: sm.id, name: sm.name || prev?.name || '', order: sm.order, last_seen: iso, last_ok: sm.ok, last_change: prev && prev.last_ok === sm.ok ? prev.last_change : iso, degraded };
 
     const maint = this.maintenanceFor(sm.id);
     if (!maint) {
@@ -160,7 +187,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
   }
 
   private openComponentIncident(sm: Sample, fails: number): void {
-    const kind = sm.id === 'panel' || sm.id === 'proxy' || sm.id === 'pool' ? sm.id : sm.id.startsWith('addon:') ? 'addon' : 'port';
+    const kind = TOP.includes(sm.id) ? sm.id : sm.id.startsWith('cat:') ? 'cat' : sm.id.startsWith('addon:') ? 'addon' : 'port';
     const title = tx(`down.${kind}`, { name: sm.name || sm.id });
     const impact: Impact = sm.id === 'panel' ? 'critical' : sm.id === 'proxy' ? 'major' : 'minor';
     const inc = this.create({
@@ -241,7 +268,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
   // ─── Maintenances planifiées ─────────────────────────────────────────────────
 
   private maintenanceFor(compId: string): Incident | undefined {
-    return Object.values(this.store.data.incidents).find((i) => i.kind === 'maintenance' && i.status === 'in_progress' && (!i.components.length || i.components.includes(compId)));
+    return Object.values(this.store.data.incidents).find((i) => i.kind === 'maintenance' && i.status === 'in_progress' && (!i.components.length || i.components.includes(compId) || (compId.startsWith('cat:') && i.components.includes('pool'))));
   }
 
   private tickMaintenance(now: number): void {
@@ -422,7 +449,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
   private visibleComponents() {
     const st = this.store.data;
     return Object.values(st.components)
-      .filter((c) => (this.s.show_addons || !c.id.startsWith('addon:')) && (this.s.show_ports || !c.id.startsWith('port:')))
+      .filter((c) => (this.s.show_addons || !c.id.startsWith('addon:')) && (this.s.show_ports || !c.id.startsWith('port:')) && (this.s.show_categories || !c.id.startsWith('cat:')))
       .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   }
 
@@ -446,7 +473,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
       .sort((a, b) => Date.parse(b.resolved_at ?? b.updated_at) - Date.parse(a.resolved_at ?? a.updated_at)).slice(0, 25);
 
     const comps = this.visibleComponents().map((c) => {
-      let state: CompState = c.last_ok === false ? (c.id === 'panel' || c.id === 'proxy' ? 'outage' : 'degraded') : 'operational';
+      let state: CompState = c.last_ok === false ? (c.id === 'panel' || c.id === 'proxy' || c.id.startsWith('cat:') ? 'outage' : 'degraded') : c.degraded ? 'degraded' : 'operational';
       for (const i of active) if (i.components.includes(c.id)) { const s = this.impactState(i.impact); if (s === 'outage' || (s === 'degraded' && state === 'operational')) state = s; }
       if (this.maintenanceFor(c.id)) state = 'maintenance';
       const days = this.dayBars(c.id, now);
@@ -454,15 +481,20 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
       return { id: c.id, name: c.name, state, uptime: tot.up + tot.down > 0 ? Math.round((tot.up / (tot.up + tot.down)) * 10000) / 100 : null, days: days.map((d) => ({ d: d.d, pct: d.pct })) };
     });
 
+    // Les catégories sont repliées sous « Pool de proxies » : une catégorie en panne dégrade l'ensemble sans le déclarer en panne.
+    const categories = comps.filter((c) => c.id.startsWith('cat:'));
+    const top = comps.filter((c) => !c.id.startsWith('cat:'));
+
     let overall: Overall = 'operational';
-    if (comps.some((c) => c.state === 'maintenance')) overall = 'maintenance';
-    if (comps.some((c) => c.state === 'degraded') || active.some((i) => i.impact === 'minor')) overall = 'degraded';
-    if (comps.some((c) => c.state === 'outage') || active.some((i) => i.impact === 'major')) overall = 'partial_outage';
-    if (comps.some((c) => (c.id === 'panel' || c.id === 'proxy') && c.state === 'outage') || active.some((i) => i.impact === 'critical')) overall = 'major_outage';
+    if (categories.some((c) => c.state !== 'operational' && c.state !== 'maintenance')) overall = 'degraded';
+    if (top.some((c) => c.state === 'maintenance')) overall = 'maintenance';
+    if (top.some((c) => c.state === 'degraded') || active.some((i) => i.impact === 'minor')) overall = 'degraded';
+    if (top.some((c) => c.state === 'outage') || active.some((i) => i.impact === 'major')) overall = 'partial_outage';
+    if (top.some((c) => (c.id === 'panel' || c.id === 'proxy') && c.state === 'outage') || active.some((i) => i.impact === 'critical')) overall = 'major_outage';
 
     const body = {
       enabled: this.s.public_enabled, overall, title: this.s.title, announcement: this.s.announcement, updated_at: this.probe.last_at,
-      components: comps, active: active.map((i) => this.pub(i)), maintenance: maint.map((i) => this.pub(i)), past: past.map((i) => this.pub(i)),
+      components: top, categories, active: active.map((i) => this.pub(i)), maintenance: maint.map((i) => this.pub(i)), past: past.map((i) => this.pub(i)),
     };
     this.cache = { at: now, body };
     return body;
@@ -505,7 +537,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
     const next: StatusSettings = { ...this.s };
     const num = (k: keyof StatusSettings, min: number, max: number) => { const v = (dto as any)[k]; if (v !== undefined) (next as any)[k] = Math.min(max, Math.max(min, Math.round(Number(v) || 0))); };
     num('interval_s', 10, 600); num('fail_threshold', 1, 20); num('gap_threshold_s', 20, 3600); num('gap_max_hours', 1, 24 * 30); num('retention_days', 30, 365);
-    for (const k of ['public_enabled', 'auto_incidents', 'show_addons', 'show_ports', 'notify_admins', 'notify_subscribers'] as const) if (typeof dto[k] === 'boolean') next[k] = dto[k] as boolean;
+    for (const k of ['public_enabled', 'auto_incidents', 'show_addons', 'show_ports', 'show_categories', 'notify_admins', 'notify_subscribers'] as const) if (typeof dto[k] === 'boolean') next[k] = dto[k] as boolean;
     if (typeof dto.title === 'string') next.title = dto.title.trim().slice(0, 80);
     if (typeof dto.announcement === 'string') next.announcement = dto.announcement.trim().slice(0, 500);
     if (typeof dto.webhook_url === 'string') next.webhook_url = /^https?:\/\/[^\s]+$/.test(dto.webhook_url.trim()) ? dto.webhook_url.trim().slice(0, 500) : '';
