@@ -38,7 +38,7 @@ export function useLocalized() {
 
 export function useCompName() {
   const t = useT();
-  return (c: { id: string; name: string }) => (['panel', 'proxy', 'pool'].includes(c.id) ? t(`comp.${c.id}`) : c.name || c.id.replace(/^(addon|port):/, ''));
+  return (c: { id: string; name: string }) => (['panel', 'proxy', 'pool', 'vpn', 'checker'].includes(c.id) ? t(`comp.${c.id}`) : c.name || c.id.replace(/^(addon|port|cat):/, ''));
 }
 
 function UptimeBars({ comp }: { comp: PubComponent }) {
@@ -53,6 +53,36 @@ function UptimeBars({ comp }: { comp: PubComponent }) {
         })}
       </div>
       <div className="bars-legend"><span>{t('daysAgo')}</span><span>{t('today')}</span></div>
+    </div>
+  );
+}
+
+const STATE_TONE = { operational: 'good', maintenance: 'info', degraded: 'warn', outage: 'bad' } as const;
+
+/** Une ligne de composant. Avec des sous-composants (catégories du pool), son titre ouvre la liste. */
+function ComponentRow({ comp, children = [], sub = false }: { comp: PubComponent; children?: PubComponent[]; sub?: boolean }) {
+  const t = useT();
+  const compName = useCompName();
+  const [open, setOpen] = useState(false);
+  const bad = children.filter((c) => c.state !== 'operational').length;
+  const name = <><span className={`dot ${comp.state === 'operational' ? '' : comp.state}`} />{compName(comp)}</>;
+  return (
+    <div className={sub ? 'comp comp-sub' : 'comp'}>
+      <div className="comp-head">
+        {children.length > 0 ? (
+          <button type="button" className="comp-name comp-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {name}
+            <span className={`comp-chevron ${open ? 'open' : ''}`}><Icon name="chevronRight" size={14} /></span>
+            <span className="text-xs text-muted">{t('categoriesCount', { n: children.length })}{bad > 0 ? ` · ${t('categoriesBad', { n: bad })}` : ''}</span>
+          </button>
+        ) : <span className="comp-name">{name}</span>}
+        <span className="row gap-3">
+          <span className="text-xs text-muted">{comp.uptime === null ? t('noData') : t('uptimeVal', { n: comp.uptime })}</span>
+          <Badge tone={STATE_TONE[comp.state]}>{t(`state.${comp.state}`)}</Badge>
+        </span>
+      </div>
+      <UptimeBars comp={comp} />
+      {open && <div className="comp-children">{children.map((c) => <ComponentRow key={c.id} comp={c} sub />)}</div>}
     </div>
   );
 }
@@ -106,7 +136,6 @@ export default function StatusPage() {
   const t = useT();
   const api = useApi();
   const { data, error } = usePublicStatus();
-  const compName = useCompName();
   const me = useFetch<{ admin: boolean; subscribed: boolean; email: string }>(token ? 'me' : null);
   const [sub, setSub] = useState<boolean | null>(null);
   useEffect(() => { if (me.data) setSub(me.data.subscribed); }, [me.data]);
@@ -142,18 +171,7 @@ export default function StatusPage() {
       {data.maintenance.length > 0 && <section><h2 className="section-title">{t('scheduledMaint')}</h2>{data.maintenance.map((i) => <IncidentCard key={i.id} inc={i} />)}</section>}
 
       <Card flush title={t('uptime90')}>
-        {data.components.map((c) => (
-          <div key={c.id} className="comp">
-            <div className="comp-head">
-              <span className="comp-name"><span className={`dot ${c.state === 'operational' ? '' : c.state}`} />{compName(c)}</span>
-              <span className="row gap-3">
-                <span className="text-xs text-muted">{c.uptime === null ? t('noData') : t('uptimeVal', { n: c.uptime })}</span>
-                <Badge tone={c.state === 'operational' ? 'good' : c.state === 'maintenance' ? 'info' : c.state === 'degraded' ? 'warn' : 'bad'}>{t(`state.${c.state}`)}</Badge>
-              </span>
-            </div>
-            <UptimeBars comp={c} />
-          </div>
-        ))}
+        {data.components.map((c) => <ComponentRow key={c.id} comp={c} children={c.id === 'pool' ? data.categories ?? [] : []} />)}
       </Card>
 
       <section>
