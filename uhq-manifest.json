@@ -1,6 +1,6 @@
 {
   "name": "Status",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Page de statut publique : disponibilité sur 90 jours, incidents et maintenances, détection automatique des pannes et des redéploiements, alertes e-mail, Discord et Slack.",
   "icon": "Activity",
   "author": {
