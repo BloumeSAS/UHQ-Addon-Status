@@ -253,6 +253,7 @@ function SettingsTab({ s: initial, onSaved }: { s: Settings; onSaved: () => void
         </div>
         {sw('show_addons', t('sAddons'))}
         {sw('show_ports', t('sPorts'))}
+        {sw('show_categories', t('sCategories'))}
         {sw('notify_admins', t('sNotifyAdmins'))}
         {sw('notify_subscribers', t('sNotifySubs'))}
         <Field label={t('sWebhook')} hint={t('sWebhookHint')}>
