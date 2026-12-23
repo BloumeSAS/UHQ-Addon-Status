@@ -30,7 +30,7 @@ export interface Incident {
   updated_at: string;
 }
 
-export interface ComponentInfo { id: string; name: string; order: number; last_seen: string; last_ok: boolean | null; last_change: string | null }
+export interface ComponentInfo { id: string; name: string; order: number; last_seen: string; last_ok: boolean | null; last_change: string | null; degraded?: boolean }
 
 export interface StatusSettings {
   public_enabled: boolean;
@@ -48,6 +48,8 @@ export interface StatusSettings {
   auto_incidents: boolean;
   show_addons: boolean;
   show_ports: boolean;
+  /** Détail par catégorie sous « Pool de proxies » (noms des catégories visibles sur la page publique). */
+  show_categories: boolean;
   notify_admins: boolean;
   notify_subscribers: boolean;
   /** Webhook Discord / Slack / JSON (champs `content` et `text`). */
@@ -57,7 +59,7 @@ export interface StatusSettings {
 
 export const DEFAULT_SETTINGS: StatusSettings = {
   public_enabled: true, title: '', announcement: '', interval_s: 30, fail_threshold: 3, gap_threshold_s: 30, gap_max_hours: 48,
-  auto_incidents: true, show_addons: true, show_ports: false, notify_admins: true, notify_subscribers: true, webhook_url: '', retention_days: 90,
+  auto_incidents: true, show_addons: true, show_ports: false, show_categories: true, notify_admins: true, notify_subscribers: true, webhook_url: '', retention_days: 90,
 };
 
 export interface DayCount { up: number; down: number }
