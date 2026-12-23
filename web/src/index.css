@@ -293,3 +293,10 @@ textarea.input { resize: vertical; min-height: 4.5rem; }
 .upd .when { font-size: 0.72rem; color: var(--fg2); }
 .upd .txt { white-space: pre-wrap; font-size: 0.84rem; overflow-wrap: anywhere; }
 .widget-banner { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.9rem; border-radius: var(--radius); border: 1px solid; font-weight: 600; font-size: 0.85rem; height: 100%; }
+
+.comp-toggle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.comp-chevron { display: inline-flex; transition: transform 0.15s; }
+.comp-chevron.open { transform: rotate(90deg); }
+.comp-children { margin-top: 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; }
+.comp.comp-sub { padding: 0.65rem 0.8rem; }
+.comp-sub .comp-name { font-weight: 500; }
